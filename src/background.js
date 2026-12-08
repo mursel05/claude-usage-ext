@@ -254,6 +254,19 @@ async function onMessageLimit(payload, meta) {
   await recordCost(meta, snapshot.delta);
 }
 
+// ---------- stale service worker ----------
+
+const BUILD = '3.7.1';
+const SELF_RELOAD_GAP_MS = 5 * 60 * 1000;
+
+async function onHello({ version }) {
+  if (!version || version === BUILD) return;
+  const { selfReloadAt = 0 } = await store.get('selfReloadAt');
+  if (Date.now() - selfReloadAt < SELF_RELOAD_GAP_MS) return;
+  await store.set({ selfReloadAt: Date.now() });
+  chrome.runtime.reload();
+}
+
 // ---------- triggers ----------
 
 function ensureAlarms() {
@@ -295,6 +308,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (!sender.url?.startsWith('https://claude.ai/')) return;
+  if (msg?.type === 'hello') onHello(msg);
   if (msg?.type === 'message_limit') onMessageLimit(msg.payload, msg.meta);
   if (msg?.type === 'message_sent') onMessageSent(msg);
   if (msg?.type === 'reply_done') onReplyDone(msg);

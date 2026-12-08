@@ -76,7 +76,21 @@
   // reply is done, and the background takes its final reading for that message.
   const replying = () =>
     !!document.querySelector('button[data-testid*="stop" i], button[aria-label^="Stop" i], button[aria-label^="Interrupt" i]');
+  let candidate = null;
+  const REMOTE_WINDOW_MS = 10000;
+
+  chrome.runtime.sendMessage({ type: 'hello', version: chrome.runtime.getManifest().version }).catch(() => {});
+
   setInterval(() => {
+    if (candidate) {
+      if (candidate.path !== location.pathname || Date.now() - candidate.at > REMOTE_WINDOW_MS) candidate = null;
+      else if (replying()) {
+        const key = candidate.key;
+        candidate = null;
+        sent(key);
+        busySeen = true;
+      }
+    }
     if (!pendingKey) return;
     if (replying()) {
       busySeen = true;
@@ -103,6 +117,7 @@
       newestKey = newest;
       seen.add(newest);
       if (recent) sent(newest);
+      else candidate = { key: newest, path: location.pathname, at: Date.now() };
       return;
     }
     if (newest) newestKey = newest;
