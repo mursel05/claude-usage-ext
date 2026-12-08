@@ -4,6 +4,7 @@
   if (window.top !== window) return;
 
   const GAP = 8;
+  const STACK_GAP = 12;
   let snapshot = null;
   let enabled = true;
   let host, els, timer, frame;
@@ -75,33 +76,74 @@
     if (!show) return;
 
     s.left = s.top = '';
-    s.right = `${Math.max(0, window.innerWidth - r.right)}px`;
-    s.bottom = `${Math.max(0, window.innerHeight - dockTop(r)) + GAP}px`;
+    const right = Math.max(0, window.innerWidth - r.right);
+    const bottom = Math.max(0, window.innerHeight - dockTop(r)) + GAP;
+    s.right = `${right}px`;
+    s.bottom = `${bottom}px`;
+
+    const w = els.pill.offsetWidth || 150;
+    const h = els.pill.offsetHeight || 44;
+    const rect = { left: window.innerWidth - right - w, top: window.innerHeight - bottom - h, width: w, height: h };
+    if (underPopover(rect)) els.pill.hidden = true;
+  }
+
+  function underPopover(rect) {
+    const box = composerBox();
+    for (const fx of [0.05, 0.5, 0.95]) {
+      for (const fy of [0.1, 0.9]) {
+        const x = rect.left + rect.width * fx;
+        const y = rect.top + rect.height * fy;
+        if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) continue;
+        const hit = document.elementFromPoint(x, y);
+        if (hit && floating(hit, box)) return true;
+      }
+    }
+    return false;
+  }
+
+  function floating(el, box) {
+    for (let p = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      if (box && p.contains(box)) return false;
+      if (p.matches('[role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], [data-radix-popper-content-wrapper]')) return true;
+      const s = getComputedStyle(p);
+      if (s.position === 'fixed' || (s.position === 'absolute' && s.zIndex !== 'auto' && Number(s.zIndex) > 0)) return true;
+    }
+    return false;
   }
 
   /**
    * Top of what claude.ai shows docked on top of the message box: notices ("You've used 75%…"),
-   * Claude's questions with their choices, etc. They live in the same sticky footer as the box,
+   * Claude's questions with their choices, etc. They sit right above the box,
    * so the meter goes above them instead of covering them. Without such content: the box's top.
    */
   function dockTop(r) {
     const box = composerBox();
-    let dock = null;
-    for (let el = box?.parentElement; el && el !== document.body; el = el.parentElement) {
-      if (el.getBoundingClientRect().height > window.innerHeight * 0.6) break;
-      if (getComputedStyle(el).position === 'sticky') dock = el;
-    }
-    if (!dock) return r.top;
-    let top = r.top;
-    // Only what is under the meter's own column (right end of the box) matters; e.g. the centred
-    // "jump to latest" arrow doesn't push it up.
+    if (!box) return r.top;
     const left = r.right - (els.pill.offsetWidth || 150);
-    for (const el of dock.querySelectorAll('*')) {
-      if (el === box || box.contains(el) || el.contains(box)) continue;
+    const rects = [];
+    const consider = (el) => {
       const e = el.getBoundingClientRect();
-      if (e.width < 1 || e.height < 1 || e.bottom > r.top + 1 || e.top >= top) continue;
-      if (e.right < left || e.left > r.right) continue;
-      if (hasContent(el)) top = e.top;
+      if (e.width < 1 || e.height < 1 || e.bottom > r.top + 1) return;
+      if (e.right < left || e.left > r.right) return;
+      if (hasContent(el)) rects.push(e);
+    };
+    for (let el = box, depth = 0; el && el !== document.body && depth < 8; el = el.parentElement, depth++) {
+      for (let sib = el.previousElementSibling; sib; sib = sib.previousElementSibling) {
+        if (sib.getBoundingClientRect().height > window.innerHeight * 0.4) continue;
+        if (sib.querySelector('[data-testid="transcript-sizer"], [data-testid="user-message"], [data-testid="assistant-message"]')) continue;
+        consider(sib);
+        for (const d of sib.querySelectorAll('*')) consider(d);
+      }
+    }
+    let top = r.top;
+    for (let moved = true; moved; ) {
+      moved = false;
+      for (const e of rects) {
+        if (e.top < top && e.bottom >= top - STACK_GAP) {
+          top = e.top;
+          moved = true;
+        }
+      }
     }
     return top;
   }
