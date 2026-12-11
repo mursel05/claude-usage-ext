@@ -41,14 +41,14 @@ To update, pull the latest code, click ↻ on the extension card, then reload cl
 | Source | Used for | Data |
 |---|---|---|
 | `GET /api/organizations/{id}/usage` | Pro / Max | `five_hour` / `seven_day` → `{utilization (percent), resets_at}`, falling back to `limits[]` |
-| `message_limit` event in the reply stream | Free | `windows["5h"]` / `windows["7d"]` → `{utilization (0–1), resets_at (unix seconds)}` |
+| Limits in the reply stream: the `message_limit` SSE event, or the limits frame of the Connect `StreamTimeline` stream | Free | `windows["5h"]` / `windows["7d"]` → `{utilization (0–1), resets_at (unix seconds)}` |
 
 The plan is detected from the endpoint: if it returns no data, the account is treated as Free, and this is re-checked hourly. If the endpoint is unreachable, the reply-stream numbers are used instead.
 
 | File | Role |
 |---|---|
 | `src/api.js` | `/usage` client. Fetches from the service worker with your session cookie, and falls back to a same-origin fetch from an open claude.ai tab. The org is taken from the `lastActiveOrg` cookie, otherwise the first org with chat access. |
-| `src/stream-hook.js` | Runs in the page. Wraps `fetch` and reads a **copy** of each reply stream (the page's own stream is untouched): the Connect RPC `ConversationService/StreamTimeline` that claude.ai uses now, and the older `chat_conversations/<id>/completion` SSE endpoint (scanned for `message_limit`, the Free plan's data). Streams started just by opening a chat are ignored. |
+| `src/stream-hook.js` | Runs in the page. Wraps `fetch` and reads a **copy** of each reply stream (the page's own stream is untouched): the Connect RPC `ConversationService/StreamTimeline` that claude.ai uses now, and the older `chat_conversations/<id>/completion` SSE endpoint. For the Free plan it reads the usage windows from either one: the `message_limit` SSE event, or the uncompressed Connect frame that holds the `5h` / `7d` windows, taken only after you send a message and its reply starts. Streams started just by opening a chat are ignored. |
 | `src/relay.js` | Passes stream events to the service worker, and runs the same-origin fallback fetch for `api.js`. |
 | `src/usage.js` | Parsing, treating a window whose reset time has passed as 0%, and the per-message difference (`withDelta`). |
 | `src/background.js` | Chooses the data source, updates the badge, re-checks resets every minute, sends notifications and stores per-message costs (`msgCosts`). On Pro / Max a sent message stays "active" until its reply finishes: its cost is `/usage` now minus `/usage` at send time, re-read every 30 seconds and once more at the end. |

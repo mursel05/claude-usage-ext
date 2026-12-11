@@ -256,7 +256,7 @@ async function onMessageLimit(payload, meta) {
 
 // ---------- stale service worker ----------
 
-const BUILD = '3.7.3';
+const BUILD = '3.7.4';
 const SELF_RELOAD_GAP_MS = 5 * 60 * 1000;
 
 async function onHello({ version }) {
